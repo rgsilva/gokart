@@ -1,0 +1,65 @@
+# Build the game (ELF and disc image), netping and the server with the
+# tinygo-ps2 image, the fork's TinyGo on top of the ps2dev toolchain. No
+# emulator here: the visual and the network checks need a BIOS and run
+# locally.
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/rgsilva/tinygo-ps2:dev
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Toolchain
+        run: |
+          tinygo version
+          go version
+      - name: Host tests
+        run: make test
+      - name: Build
+        run: make -j2 gokart iso netping gokart-server V=1
+      # gokart.zip: the game as an ELF and a disc image, the server (Linux
+      # x86-64) and netping.
+      - name: Package
+        run: |
+          python3 -m zipfile -c gokart.zip build/gokart.elf build/gokart.iso build/netping.elf build/gokart-server
+          python3 -m zipfile -l gokart.zip
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: gokart-${{ github.sha }}
+          path: gokart.zip
+          if-no-files-found: error
+      # The image has no GitHub CLI.
+      - name: Install the GitHub CLI
+        if: github.event_name != 'pull_request'
+        run: apk add --no-cache github-cli
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes gokart.zip
+      # The rolling dev-latest pre-release: the last build of main, always at
+      # the same address (stale files are removed first).
+      - name: Publish the dev release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git push --force origin "$GITHUB_SHA:refs/tags/dev-latest"
+          if ! gh release view dev-latest > /dev/null 2>&1; then
+            gh release create dev-latest --prerelease --title "Latest build" \
+              --notes "Rolling build of main. gokart.zip: the game as an ELF (for ps2link or an emulator) and as a bootable disc image, the server for Linux x86-64, and netping. Replaced on every push."
+          fi
+          gh release view dev-latest --json assets --jq '.assets[].name' | xargs -r -n1 gh release delete-asset dev-latest --yes
+          gh release upload dev-latest gokart.zip --clobber
