@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	gokart "github.com/rgsilva/ps2go-demos/demos/gokart/sim"
+	gokart "github.com/rgsilva/gokart/sim"
 )
 
 // The spectator page: the race seen from above in a browser, for the

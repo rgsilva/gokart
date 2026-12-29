@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"time"
 
-	gokart "github.com/rgsilva/ps2go-demos/demos/gokart/sim"
+	gokart "github.com/rgsilva/gokart/sim"
 	"github.com/rgsilva/ps2go/debug"
 )
 

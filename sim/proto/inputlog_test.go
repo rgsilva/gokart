@@ -3,7 +3,7 @@ package proto
 import (
 	"testing"
 
-	gokart "github.com/rgsilva/ps2go-demos/demos/gokart/sim"
+	gokart "github.com/rgsilva/gokart/sim"
 )
 
 // message decodes what Append wrote, as the server sees it.

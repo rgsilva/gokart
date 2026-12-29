@@ -3,7 +3,7 @@ package main
 import (
 	"unsafe"
 
-	gokart "github.com/rgsilva/ps2go-demos/demos/gokart/sim"
+	gokart "github.com/rgsilva/gokart/sim"
 )
 
 type paletteHLS struct {

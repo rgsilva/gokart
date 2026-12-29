@@ -1,8 +1,8 @@
 package main
 
 import (
-	gokart "github.com/rgsilva/ps2go-demos/demos/gokart/sim"
-	"github.com/rgsilva/ps2go-demos/demos/gokart/sim/proto"
+	gokart "github.com/rgsilva/gokart/sim"
+	"github.com/rgsilva/gokart/sim/proto"
 	"github.com/rgsilva/ps2go/debug"
 	"github.com/rgsilva/ps2go/gskit"
 	"github.com/rgsilva/ps2go/libpad"

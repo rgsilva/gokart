@@ -8,8 +8,8 @@ import (
 	"net"
 	"time"
 
-	gokart "github.com/rgsilva/ps2go-demos/demos/gokart/sim"
-	"github.com/rgsilva/ps2go-demos/demos/gokart/sim/proto"
+	gokart "github.com/rgsilva/gokart/sim"
+	"github.com/rgsilva/gokart/sim/proto"
 )
 
 const (

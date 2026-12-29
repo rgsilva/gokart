@@ -10,7 +10,7 @@
 // snapshots it received, their size, and the ticks that never arrived,
 // and stops when the race ends.
 //
-//	go run ./demos/gokart/server/cmd/loadtest -server 127.0.0.1:7777 -clients 7 -ready-at 8
+//	go run ./server/cmd/loadtest -server 127.0.0.1:7777 -clients 7 -ready-at 8
 package main
 
 import (
@@ -23,8 +23,8 @@ import (
 	"sync"
 	"time"
 
-	gokart "github.com/rgsilva/ps2go-demos/demos/gokart/sim"
-	"github.com/rgsilva/ps2go-demos/demos/gokart/sim/proto"
+	gokart "github.com/rgsilva/gokart/sim"
+	"github.com/rgsilva/gokart/sim/proto"
 )
 
 const (
