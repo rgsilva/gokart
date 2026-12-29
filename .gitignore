@@ -1,0 +1,13 @@
+build/
+
+# local build settings (paths to ps2dev, tinygo, clang)
+config.mk
+
+# session notes
+HANDOVER.md
+
+go.work*
+__pycache__/
+*.log
+logs/
+screens/
