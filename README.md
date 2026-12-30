@@ -102,3 +102,7 @@ For another directory, set `PCSX2_DIR` in `config.mk`.
 * `netping/`: the network measuring program
 * `tools/`, `mkassets.sh`: scripts that make the art
 * `tests/visual/`: the steps and the reference images of the visual checks
+
+## License
+
+MIT, see [LICENSE](LICENSE).
