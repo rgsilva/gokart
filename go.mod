@@ -3,7 +3,7 @@ module github.com/rgsilva/gokart
 go 1.25
 
 require (
-	github.com/rgsilva/ps2go v0.1.0
+	github.com/rgsilva/ps2go v0.1.1
 	tinygo.org/x/drivers v0.36.0
 )
 

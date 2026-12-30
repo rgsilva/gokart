@@ -23,11 +23,6 @@ BUILD = build
 # Flags and the library's version live here, so rebuild when they change.
 MAKEFILES_ = Makefile go.mod go.sum $(PS2GO)/ps2.mk $(wildcard config.mk)
 
-# Files in the module cache are not executable: the gcc wrapper runs from a
-# copy in build/bin, which takes the place of $(PS2GO)/tools on PATH.
-GCC_WRAPPER = $(BUILD)/bin/mips64r5900el-ps2-elf-gcc
-TINYGO_ENV := $(subst PATH=$(PS2GO)/tools:,PATH=$(CURDIR)/$(BUILD)/bin:,$(TINYGO_ENV))
-
 DOCKER = docker run --rm $(if $(MAKE_TERMOUT),-t) --user=$(shell id -u):$(shell id -g) \
          -v $(CURDIR):/src -w /src $(IMAGE)
 
@@ -44,12 +39,8 @@ all: $(PROGRAMS) gokart-server
 $(PROGRAMS): %: $(BUILD)/%.elf
 gokart-server: $(BUILD)/gokart-server
 
-$(GCC_WRAPPER): $(PS2GO)/tools/mips64r5900el-ps2-elf-gcc
-	$(Q)mkdir -p $(@D)
-	$(Q)install -m 755 $< $@
-
 GO_SOURCES := $(shell find . $(PS2GO) \( -name '*.go' -o -name '*.c' -o -name '*.h' -o -name '*.S' -o -name '*.fnt' \) -not -path '*/build/*' -not -path './server/*')
-$(BUILD)/%.elf: $(GO_SOURCES) $(PS2GO_IRX) $(RAW_FILES) $(MAKEFILES_) | $(GCC_WRAPPER)
+$(BUILD)/%.elf: $(GO_SOURCES) $(PS2GO_IRX) $(RAW_FILES) $(MAKEFILES_)
 	$(call ps2go_build,$@,$(pkg_$*))
 
 # The server, a normal Go program for the host, static.
@@ -105,13 +96,13 @@ test:
 check: $(BUILD)/gokart.elf
 	$(PS2TEST) --until 'screen 0 ready' --timeout 60 $<
 
-# Network checks in PCSX2 with the emulated ethernet, against the server
-# started here for the length of each run.
-WITH_SERVER = $(BUILD)/gokart-server -beacon=false > /dev/null 2>&1 & s=$$!; trap "kill $$s" EXIT;
+# Network checks in PCSX2 with the emulated ethernet, against the server,
+# which the harness starts for the length of each run.
+NET_SERVER = PS2GO_NET_SERVER="$(BUILD)/gokart-server -beacon=false"
 VISUAL = --shots-dir $(BUILD)/visual --visual tests/visual
 check-net: $(BUILD)/netping.elf $(BUILD)/gokart.elf $(BUILD)/gokart-server
-	$(WITH_SERVER) $(PS2TEST) --net --until 'ping 3:' --timeout 90 $(BUILD)/netping.elf
-	$(WITH_SERVER) $(PS2TEST) --net $(VISUAL)/gokart-net.steps $(BUILD)/gokart.elf
+	$(NET_SERVER) $(PS2TEST) --net --until 'ping 3:' --timeout 90 $(BUILD)/netping.elf
+	$(NET_SERVER) $(PS2TEST) --net $(VISUAL)/gokart-net.steps $(BUILD)/gokart.elf
 
 # Visual checks: PCSX2 renders (software renderer), the harness presses
 # buttons and takes screenshots as tests/visual/*.steps say, and compares
@@ -128,7 +119,7 @@ visual-refs: $(BUILD)/gokart.elf $(BUILD)/gokart-server
 	$(PS2TEST) --update $(VISUAL)/gokart-versus.steps $<
 	$(PS2TEST) --timeout 600 --update $(VISUAL)/gokart-names.steps $<
 	$(PS2TEST) --timeout 600 --update $(VISUAL)/gokart-campaign.steps $<
-	$(WITH_SERVER) $(PS2TEST) --net --update $(VISUAL)/gokart-net.steps $<
+	$(NET_SERVER) $(PS2TEST) --net --update $(VISUAL)/gokart-net.steps $<
 
 # One screenshot of a program, in build/visual, taken when it prints AT (or
 # after 3 seconds).
