@@ -103,6 +103,14 @@ For another directory, set `PCSX2_DIR` in `config.mk`.
 * `tools/`, `mkassets.sh`: scripts that make the art
 * `tests/visual/`: the steps and the reference images of the visual checks
 
-## License
+## License and credits
 
-MIT, see [LICENSE](LICENSE).
+The code is under the MIT license, see [LICENSE](LICENSE).
+
+The Go gopher was designed by [Renee French](https://reneefrench.blogspot.com/) and is licensed
+under the [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/)
+license. The drivers, the cover and the trophy of this game are based on it.
+
+The art of this game (karts, drivers, items, scenery, backdrops, cover and logo) was generated
+with AI image tools and then cut, scaled and converted for the console by the scripts in this
+repository.
