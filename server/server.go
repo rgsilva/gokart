@@ -215,6 +215,8 @@ func (s *server) handle(p packet) {
 			if c == nil {
 				return
 			}
+		} else if s.race == nil {
+			s.resize(c, h.Players, h.Names)
 		}
 		s.send(c, (&proto.Welcome{Slots: c.slots}).Encode())
 	case proto.KindLobby:
@@ -275,12 +277,7 @@ func (s *server) handle(p packet) {
 // join adds a console with players local players under names, or
 // returns nil when the lobby is full.
 func (s *server) join(from *net.UDPAddr, players int, names [proto.MaxLocal]string) *client {
-	if players < 1 {
-		players = 1
-	}
-	if players > proto.MaxLocal {
-		players = proto.MaxLocal
-	}
+	players = localPlayers(players)
 	if len(s.slots)+players > proto.MaxKarts {
 		return nil
 	}
@@ -289,12 +286,55 @@ func (s *server) join(from *net.UDPAddr, players int, names [proto.MaxLocal]stri
 		c.slots[i], c.karts[i] = -1, -1
 	}
 	for i := 0; i < players; i++ {
-		c.slots[i] = len(s.slots)
-		s.slots = append(s.slots, &slot{c: c, local: i, color: s.freeColor(), gopher: 5, name: gokart.CleanName(names[i])})
+		s.addSlot(c, i, names[i])
 	}
 	s.clients[c.key] = c
 	log.Printf("%s joined with %d player(s)", c.key, players)
 	return c
+}
+
+// resize gives a console that is in already another count of local
+// players; it stays as it is when the lobby has no room for more.
+func (s *server) resize(c *client, players int, names [proto.MaxLocal]string) {
+	players = localPlayers(players)
+	if players == c.players || len(s.slots)+players-c.players > proto.MaxKarts {
+		return
+	}
+	s.dropSlots(c, players)
+	for i := c.players; i < players; i++ {
+		s.addSlot(c, i, names[i])
+	}
+	c.players = players
+	log.Printf("%s now has %d player(s)", c.key, players)
+}
+
+// localPlayers bounds the player count a console asks for.
+func localPlayers(n int) int {
+	return min(max(n, 1), proto.MaxLocal)
+}
+
+// addSlot puts a console's local player at the end of the lobby.
+func (s *server) addSlot(c *client, local int, name string) {
+	c.slots[local] = len(s.slots)
+	s.slots = append(s.slots, &slot{c: c, local: local, color: s.freeColor(), gopher: 5, name: gokart.CleanName(name)})
+}
+
+// dropSlots takes a console's local players from first on out of the
+// lobby; the slots behind them move up.
+func (s *server) dropSlots(c *client, first int) {
+	kept := s.slots[:0]
+	for _, sl := range s.slots {
+		if sl.c != c || sl.local < first {
+			kept = append(kept, sl)
+		}
+	}
+	s.slots = kept
+	for i := first; i < len(c.slots); i++ {
+		c.slots[i] = -1
+	}
+	for i, sl := range s.slots {
+		sl.c.slots[sl.local] = i
+	}
 }
 
 // freeColor picks a color no human has, if any.
@@ -331,16 +371,7 @@ func (s *server) slot(c *client, local int) *slot {
 // leave drops a console; its karts in a race drive on as bots.
 func (s *server) leave(c *client) {
 	delete(s.clients, c.key)
-	kept := s.slots[:0]
-	for _, sl := range s.slots {
-		if sl.c != c {
-			kept = append(kept, sl)
-		}
-	}
-	s.slots = kept
-	for i, sl := range s.slots {
-		sl.c.slots[sl.local] = i
-	}
+	s.dropSlots(c, 0)
 	log.Printf("%s left", c.key)
 }
 
@@ -434,10 +465,13 @@ func (s *server) lobbyState() *proto.LobbyState {
 	return st
 }
 
+// sendLobby sends the lobby, and before it each console's slots in it,
+// which move when another console leaves.
 func (s *server) sendLobby() {
 	data := s.lobbyState().Encode()
 	for _, c := range s.clients {
 		if s.race == nil || c.karts[0] < 0 {
+			s.send(c, (&proto.Welcome{Slots: c.slots}).Encode())
 			s.send(c, data)
 		}
 	}

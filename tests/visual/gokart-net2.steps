@@ -1,0 +1,40 @@
+# GoKart on the local network with two players on the console (run with
+# --net, as gokart-net.steps): the second pad joins the lobby with Start,
+# leaves, joins again and changes its color, then the race the server
+# runs in two views: the grid, and the road after both players
+# accelerated (loose tolerance: they move a little between runs).
+until screen 0 ready
+pad cross
+until screen 1 ready
+pad down
+pad down
+pad down
+pad cross
+until net lobby
+sleep 1
+pad2 start
+until net players 2
+sleep 1
+pad2 start
+until net players 1
+sleep 1
+pad2 start
+until net players 2
+sleep 1
+pad2 right
+sleep 1
+shot gokart-net2-lobby
+pad cross
+until net start
+until players 2
+until race 150:
+shot gokart-net2-grid
+until race 200:
+pad cross 3
+pad2 cross 3
+until race 550:
+shot gokart-net2-driving 40
+# The second pad leaves the race too.
+pad2 triangle
+until perf race
+until screen 1 ready

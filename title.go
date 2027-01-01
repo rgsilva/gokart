@@ -183,7 +183,7 @@ func (g *game) stepTitle(p libpad.ReadResult, ok bool) {
 			g.fade(modeMenu)
 		} else if t.idle > attractAfter {
 			g.players = 1
-			g.auto, g.attract = true, true
+			g.auto, g.attract, g.online = true, true, false
 			g.campaign = false
 			g.fade(modeRace)
 		}

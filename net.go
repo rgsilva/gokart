@@ -33,6 +33,7 @@ const (
 	searchFrames  = 60 * 3  // frames to listen for the beacon
 	helloEvery    = 30      // frames between hellos
 	lobbyEvery    = 10      // frames between lobby requests
+	askFrames     = 60      // frames to ask for another player count before dropping it
 	silentFrames  = 60 * 5  // frames without a datagram before giving up
 	addrEvery     = 60      // frames between readings of the console's address
 	inputHistory  = 3       // frames of inputs in every datagram
@@ -49,7 +50,9 @@ type netClient struct {
 	fd       int // the game socket, -1 when closed
 	beaconFd int
 	server   netip.AddrPort
-	players  int
+	players  int                    // local players the server has slots for
+	want     int                    // the count being asked for, 0 when none is
+	askedAt  int                    // the frame it was first asked for
 	names    [proto.MaxLocal]string // this console's players', empty for the server's default
 	slots    [proto.MaxLocal]int
 	lobby    proto.LobbyState
@@ -106,6 +109,7 @@ func (n *netClient) enter(state int, frame int, status string) {
 
 // begin starts the connection: an address, then the server.
 func (n *netClient) begin(frame int) {
+	n.players, n.want = 1, 0
 	n.req = proto.Lobby{Course: -1, Skill: -1, Class: -1, Laps: -1, Colors: [proto.MaxLocal]int{-1, -1}, Gophers: [proto.MaxLocal]int{-1, -1}}
 	n.ticks = 0
 	cfg, err := ps2ip.GetConfig()
@@ -168,6 +172,26 @@ func (n *netClient) connect(frame int) {
 	n.enter(netHello, frame, "JOINING "+n.server.Addr().String())
 	debug.Serialf("net server %s\n", n.server)
 	n.send((&proto.Hello{Players: n.players, Names: n.names}).Encode())
+}
+
+// ask asks the server for a slot per local player: a Hello with the new
+// count, repeated by poll until a Welcome has it.
+func (n *netClient) ask(players, frame int) {
+	if players == n.players || players == n.want {
+		return
+	}
+	n.want, n.askedAt = players, frame
+	n.send((&proto.Hello{Players: players, Names: n.names}).Encode())
+}
+
+// local is which of this console's players has lobby slot i, or -1.
+func (n *netClient) local(i int) int {
+	for l := 0; l < n.players; l++ {
+		if n.slots[l] == i {
+			return l
+		}
+	}
+	return -1
 }
 
 // close leaves the server and drops the sockets.
@@ -237,6 +261,12 @@ func (n *netClient) poll(frame int) byte {
 			n.send((&proto.Hello{Players: n.players, Names: n.names}).Encode())
 		}
 	case netLobby:
+		if age := frame - n.askedAt; n.want != 0 && age >= askFrames {
+			debug.Serialf("net players %d refused\n", n.want)
+			n.want = 0
+		} else if n.want != 0 && age > 0 && age%helloEvery == 0 {
+			n.send((&proto.Hello{Players: n.want, Names: n.names}).Encode())
+		}
 		if (frame-n.since)%lobbyEvery == 0 {
 			n.send(n.req.Encode())
 			n.req.Course, n.req.Skill, n.req.Class, n.req.Laps = -1, -1, -1, -1
@@ -275,12 +305,8 @@ func (n *netClient) handle(b []byte, frame int) byte {
 	switch b[0] {
 	case proto.KindWelcome:
 		var w proto.Welcome
-		if w.Decode(b) == nil && n.state == netHello {
-			n.slots = w.Slots
-			n.req.Colors = [proto.MaxLocal]int{-1, -1}
-			n.req.Gophers = [proto.MaxLocal]int{-1, -1}
-			n.enter(netLobby, frame, "")
-			debug.Serialf("net lobby slot %d\n", w.Slots[0])
+		if (n.state == netHello || n.state == netLobby) && w.Decode(b) == nil {
+			n.welcome(&w, frame)
 		}
 	case proto.KindLobbyState:
 		if n.lobby.Decode(b) == nil && n.state == netLobby {
@@ -323,6 +349,32 @@ func (n *netClient) handle(b []byte, frame int) byte {
 	return 0
 }
 
+// welcome takes the slots the server gives this console: the first time
+// into the lobby, later when they moved or a player came or went.
+func (n *netClient) welcome(w *proto.Welcome, frame int) {
+	players := 0
+	for i, s := range w.Slots {
+		if n.state == netHello || i >= n.players || s < 0 {
+			n.req.Colors[i], n.req.Gophers[i] = -1, -1
+		}
+		if s >= 0 {
+			players++
+		}
+	}
+	n.slots = w.Slots
+	if players != n.players {
+		n.players = players
+		debug.Serialf("net players %d\n", players)
+	}
+	if n.want == players {
+		n.want = 0
+	}
+	if n.state == netHello {
+		n.enter(netLobby, frame, "")
+		debug.Serialf("net lobby slot %d\n", w.Slots[0])
+	}
+}
+
 // sendInputs sends this frame's input with the last few before it.
 func (n *netClient) sendInputs(in [proto.MaxLocal]byte) {
 	n.log.Push(in)
@@ -330,7 +382,7 @@ func (n *netClient) sendInputs(in [proto.MaxLocal]byte) {
 	n.send(n.sendBuf)
 }
 
-// predicted is the console's kart as it should look now: the server's
+// predicted is a local player's kart as it should look now: the server's
 // last word on it, with the inputs the server has not seen yet replayed.
 func (n *netClient) predicted(t *gokart.Track, base gokart.Kart, local int) gokart.Kart {
 	return n.log.Replay(base, t, n.snap.Ack, local)

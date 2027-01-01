@@ -238,3 +238,105 @@ func TestNamesReachTheLobbyAndTheRace(t *testing.T) {
 		seen[n] = true
 	}
 }
+
+// recvSlots waits for a Welcome with these slots.
+func (c *testConsole) recvSlots(want [proto.MaxLocal]int) {
+	c.t.Helper()
+	var w proto.Welcome
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		if err := w.Decode(c.recv(proto.KindWelcome)); err != nil {
+			c.t.Fatal(err)
+		}
+		if w.Slots == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			c.t.Fatalf("slots %v, want %v", w.Slots, want)
+		}
+	}
+}
+
+// recvLobby waits for a lobby of n slots.
+func (c *testConsole) recvLobby(n int) proto.LobbyState {
+	c.t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		var st proto.LobbyState
+		if err := st.Decode(c.recv(proto.KindLobbyState)); err != nil {
+			c.t.Fatal(err)
+		}
+		if len(st.Slots) == n {
+			return st
+		}
+		if time.Now().After(deadline) {
+			c.t.Fatalf("%d slots, want %d", len(st.Slots), n)
+		}
+	}
+}
+
+// A second local player joins and leaves with a Hello, and a console
+// whose slot moves is told.
+func TestSecondPlayerJoinsAndLeaves(t *testing.T) {
+	_, addr := startServer(t)
+	a, b := dial(t, addr), dial(t, addr)
+	a.send((&proto.Hello{Players: 1}).Encode())
+	a.recvSlots([proto.MaxLocal]int{0, -1})
+	two := proto.Hello{Players: 2, Names: [proto.MaxLocal]string{"", "lisa"}}
+	a.send(two.Encode())
+	a.recvSlots([proto.MaxLocal]int{0, 1})
+	a.send(two.Encode()) // repeated: no third slot
+	b.send((&proto.Hello{Players: 1}).Encode())
+	b.recvSlots([proto.MaxLocal]int{2, -1})
+	st := a.recvLobby(3)
+	if st.Slots[1].Name != "LISA" || st.Slots[1].Color == st.Slots[0].Color {
+		t.Fatalf("lobby %+v", st.Slots)
+	}
+	a.send((&proto.Hello{Players: 1}).Encode())
+	a.recvSlots([proto.MaxLocal]int{0, -1})
+	b.recvSlots([proto.MaxLocal]int{1, -1})
+	a.recvLobby(2)
+	// Back again, behind b: the race has a kart for each.
+	a.send(two.Encode())
+	a.recvSlots([proto.MaxLocal]int{0, 2})
+	ready := (&proto.Lobby{Ready: true, Colors: [proto.MaxLocal]int{-1, -1}, Gophers: [proto.MaxLocal]int{-1, -1},
+		Course: -1, Skill: -1, Class: -1, Laps: -1}).Encode()
+	a.send(ready)
+	b.send(ready)
+	var start proto.Start
+	if err := start.Decode(a.recv(proto.KindStart)); err != nil || start.Karts != [proto.MaxLocal]int{2, 4} {
+		t.Fatalf("start %+v %v", start, err)
+	}
+	// Each local player's input drives its own kart.
+	var snap proto.Snapshot
+	for seq := uint32(1); snap.Tick < uint32(gokart.Countdown)+30; seq++ {
+		a.send((&proto.Inputs{Seq: seq, Frames: [][proto.MaxLocal]byte{{0, proto.PackInput(gokart.Input{Accel: true})}}}).Encode())
+		if err := snap.Decode(a.recv(proto.KindSnapshot)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if snap.Karts[2].Speed != 0 || snap.Karts[4].Speed == 0 {
+		t.Fatalf("speeds %v %v", snap.Karts[2].Speed, snap.Karts[4].Speed)
+	}
+}
+
+// A full lobby has no room for a second player; the console keeps the
+// slot it has.
+func TestSecondPlayerLobbyFull(t *testing.T) {
+	_, addr := startServer(t)
+	a := dial(t, addr)
+	a.send((&proto.Hello{Players: 1}).Encode())
+	a.recvSlots([proto.MaxLocal]int{0, -1})
+	for i := 0; i < 3; i++ {
+		c := dial(t, addr)
+		c.send((&proto.Hello{Players: 2}).Encode())
+		c.recvSlots([proto.MaxLocal]int{1 + 2*i, 2 + 2*i})
+	}
+	last := dial(t, addr)
+	last.send((&proto.Hello{Players: 1}).Encode())
+	last.recvSlots([proto.MaxLocal]int{7, -1})
+	a.send((&proto.Hello{Players: 2}).Encode())
+	time.Sleep(50 * time.Millisecond)
+	a.recvSlots([proto.MaxLocal]int{0, -1})
+	a.recvLobby(proto.MaxKarts)
+}

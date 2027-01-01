@@ -29,6 +29,10 @@ func (g *game) stepLobby(p libpad.ReadResult, ok bool) {
 	switch n.poll(g.frame) {
 	case proto.KindStart:
 		g.online = true
+		g.players = 1
+		if n.start.Karts[1] >= 0 {
+			g.players = 2
+		}
 		g.editor.on = false
 		g.fade(modeRace)
 		return
@@ -36,6 +40,9 @@ func (g *game) stepLobby(p libpad.ReadResult, ok bool) {
 	if g.editor.on {
 		g.stepEditor(p, ok)
 		return
+	}
+	if n.state == netLobby {
+		g.stepLobby2()
 	}
 	if !ok {
 		return
@@ -57,31 +64,12 @@ func (g *game) stepLobby(p libpad.ReadResult, ok bool) {
 		g.editor.open(0, 0, g.names[0])
 		return
 	}
-	if n.players > 1 && g.ok2 && g.in2.Square && !g.held2.Square {
-		g.editor.open(1, 1, g.names[1])
-		return
-	}
 	if (p.Cross && !g.held.Cross) || (p.Start && !g.held.Start) {
 		n.req.Ready = !n.req.Ready
 		debug.Serialf("net ready %v\n", n.req.Ready)
 	}
 	if !n.req.Ready && n.req.Colors[0] >= 0 {
-		if p.Right && !g.held.Right {
-			n.req.Colors[0] = (n.req.Colors[0] + 1) % gokart.Colors
-		}
-		if p.Left && !g.held.Left {
-			n.req.Colors[0] = (n.req.Colors[0] + gokart.Colors - 1) % gokart.Colors
-		}
-		gopher := 5
-		if slot := n.slots[0]; slot >= 0 && slot < len(n.lobby.Slots) {
-			gopher = n.lobby.Slots[slot].Gopher
-		}
-		if p.R1 && !g.held.R1 {
-			n.req.Gophers[0] = cycle(n.req.Gophers[0], gopher, 1, gokart.Colors)
-		}
-		if p.L1 && !g.held.L1 {
-			n.req.Gophers[0] = cycle(n.req.Gophers[0], gopher, -1, gokart.Colors)
-		}
+		n.stepLooks(0, p, g.held)
 		// From what was asked for if the server has not said so yet,
 		// so that two presses in a row count twice.
 		if p.R2 && !g.held.R2 {
@@ -102,6 +90,56 @@ func (g *game) stepLobby(p libpad.ReadResult, ok bool) {
 		if p.Circle && !g.held.Circle {
 			n.req.Laps = stepLaps(n.laps(), 1)
 		}
+	}
+}
+
+// stepLobby2 runs the second pad in the lobby: Start joins, then it has
+// its own color, gopher and name, and Start or Triangle leaves. Ready
+// is the first player's, for both.
+func (g *game) stepLobby2() {
+	n := g.net
+	if n.players > 1 && !g.pad2Ready() {
+		n.ask(1, g.frame)
+		return
+	}
+	if !g.ok2 || g.editor.on {
+		return
+	}
+	p, held := g.in2, g.held2
+	start := p.Start && !held.Start
+	switch {
+	case n.players > 1 && p.Square && !held.Square:
+		g.editor.open(1, 1, g.names[1])
+	case n.req.Ready:
+	case n.players == 1:
+		if start && len(n.lobby.Slots) < proto.MaxKarts {
+			n.ask(2, g.frame)
+		}
+	case start || (p.Triangle && !held.Triangle):
+		n.ask(1, g.frame)
+	case n.req.Colors[1] >= 0:
+		n.stepLooks(1, p, held)
+	}
+}
+
+// stepLooks steps a local player's color and gopher with its pad.
+func (n *netClient) stepLooks(local int, p, held libpad.ReadResult) {
+	color, gopher := &n.req.Colors[local], &n.req.Gophers[local]
+	if p.Right && !held.Right {
+		*color = (*color + 1) % gokart.Colors
+	}
+	if p.Left && !held.Left {
+		*color = (*color + gokart.Colors - 1) % gokart.Colors
+	}
+	shown := 5
+	if slot := n.slots[local]; slot >= 0 && slot < len(n.lobby.Slots) {
+		shown = n.lobby.Slots[slot].Gopher
+	}
+	if p.R1 && !held.R1 {
+		*gopher = cycle(*gopher, shown, 1, gokart.Colors)
+	}
+	if p.L1 && !held.L1 {
+		*gopher = cycle(*gopher, shown, -1, gokart.Colors)
 	}
 }
 
@@ -192,10 +230,9 @@ func (g *game) drawLobby() {
 		const colorX, gopherX, readyX = 200, 340, 460 // past an eight-letter name, a six-letter color
 		for i, s := range n.lobby.Slots {
 			color, gopher, ready := gokart.ColorNames[s.Color%gokart.Colors], gokart.ColorNames[s.Gopher%gokart.Colors], s.Ready
-			mine := i == n.slots[0]
-			if mine && n.req.Colors[0] >= 0 {
+			if l := n.local(i); l >= 0 && n.req.Colors[l] >= 0 {
 				hudText(r, 20, y, 2, ">")
-				color, gopher, ready = gokart.ColorNames[n.req.Colors[0]], gokart.ColorNames[n.req.Gophers[0]], n.req.Ready
+				color, gopher, ready = gokart.ColorNames[n.req.Colors[l]], gokart.ColorNames[n.req.Gophers[l]], n.req.Ready
 				hudText(r, colorX-20, y, 2, "<")
 				hudText(r, colorX+108, y, 2, ">")
 			}
@@ -227,6 +264,15 @@ func (g *game) drawLobby() {
 			hudText(r, 44, r.h-94*r.sy, 2, "X READY   < > COLOR   SQUARE NAME")
 			hudText(r, 44, r.h-74*r.sy, 2, "L1 R1 GOPHER   L2 R2 COURSE   UP DOWN BOTS")
 			hudText(r, 44, r.h-54*r.sy, 2, "SELECT CLASS   CIRCLE LAPS")
+			if !n.req.Ready && g.pad2Ready() {
+				hint := "P2 PRESS START"
+				if n.players > 1 {
+					hint = "P2 START LEAVE"
+				} else if len(n.lobby.Slots) >= proto.MaxKarts {
+					hint = "LOBBY FULL"
+				}
+				hudText(r, 300, r.h-30*r.sy, 2, hint)
+			}
 		}
 	case netFailed:
 		hudText(r, 44, y, 2, n.status)

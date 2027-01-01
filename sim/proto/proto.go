@@ -4,7 +4,7 @@
 //
 // A console sends Hello until it is welcomed, then Lobby while in the
 // lobby and Inputs during a race, every frame. The server sends
-// LobbyState while the console is in the lobby, Start when a race
+// Welcome and LobbyState while the console is in the lobby, Start when a race
 // begins, a Snapshot every tick of it, and End when it is over.
 package proto
 
@@ -49,7 +49,8 @@ const (
 var ErrShort = errors.New("proto: short message")
 
 // Hello asks to join with Players local players, under the Names they
-// have chosen (an empty one takes the server's default).
+// have chosen (an empty one takes the server's default). A Hello from a
+// console already in changes its number of players.
 type Hello struct {
 	Players int
 	Names   [MaxLocal]string
@@ -78,7 +79,8 @@ type Inputs struct {
 	Frames [][MaxLocal]byte
 }
 
-// Welcome answers a Hello with the console's slots, -1 for none.
+// Welcome is the console's slots in the lobby, -1 for none. It answers a
+// Hello and comes again with every LobbyState, for slots that moved.
 type Welcome struct {
 	Slots [MaxLocal]int
 }

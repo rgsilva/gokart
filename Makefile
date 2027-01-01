@@ -103,6 +103,7 @@ VISUAL = --shots-dir $(BUILD)/visual --visual tests/visual
 check-net: $(BUILD)/netping.elf $(BUILD)/gokart.elf $(BUILD)/gokart-server
 	$(NET_SERVER) $(PS2TEST) --net --until 'ping 3:' --timeout 90 $(BUILD)/netping.elf
 	$(NET_SERVER) $(PS2TEST) --net $(VISUAL)/gokart-net.steps $(BUILD)/gokart.elf
+	$(NET_SERVER) $(PS2TEST) --net $(VISUAL)/gokart-net2.steps $(BUILD)/gokart.elf
 
 # Visual checks: PCSX2 renders (software renderer), the harness presses
 # buttons and takes screenshots as tests/visual/*.steps say, and compares
@@ -120,6 +121,7 @@ visual-refs: $(BUILD)/gokart.elf $(BUILD)/gokart-server
 	$(PS2TEST) --timeout 600 --update $(VISUAL)/gokart-names.steps $<
 	$(PS2TEST) --timeout 600 --update $(VISUAL)/gokart-campaign.steps $<
 	$(NET_SERVER) $(PS2TEST) --net --update $(VISUAL)/gokart-net.steps $<
+	$(NET_SERVER) $(PS2TEST) --net --update $(VISUAL)/gokart-net2.steps $<
 
 # One screenshot of a program, in build/visual, taken when it prints AT (or
 # after 3 seconds).

@@ -273,7 +273,7 @@ type game struct {
 	online    bool // the race runs on the server
 	netOK     bool // the network modules loaded
 	net       *netClient
-	pred      gokart.Kart // the player's kart as predicted
+	pred      [2]gokart.Kart // the players' karts as predicted
 	held      libpad.ReadResult
 	in2       libpad.ReadResult // the second pad this frame
 	ok2       bool
@@ -334,8 +334,10 @@ func (g *game) restart() {
 			g.race.Karts[i].Gopher = st.Gophers[i]
 		}
 		g.race.SetClass(st.Class)
-		g.p[0].hero = st.Karts[0]
-		g.pred = g.race.Karts[g.p[0].hero]
+		for i := 0; i < g.players; i++ {
+			g.p[i].hero = st.Karts[i]
+			g.pred[i] = g.race.Karts[st.Karts[i]]
+		}
 		g.netTick = 0
 	} else {
 		seed = uint64(g.course)*7 + uint64(g.races)
@@ -480,11 +482,14 @@ func (g *game) step(p libpad.ReadResult, ok bool) {
 		q := g.in2
 		in[1] = gokart.Input{Accel: q.Cross, Brake: q.Square, Left: q.Left, Right: q.Right, Use: q.Circle && !g.held2.Circle}
 		if q.Triangle && !g.held2.Triangle {
+			if g.online {
+				g.net.close()
+			}
 			g.fade(modeMenu)
 		}
 	}
 	if g.online {
-		if !g.stepOnline(in[0]) {
+		if !g.stepOnline(in) {
 			return
 		}
 	} else if !g.stepLocal(in) {
@@ -573,13 +578,12 @@ func signedGap(t *gokart.Track, d float32) float32 {
 	return d
 }
 
-// stepOnline sends the input, takes the server's snapshot and predicts
-// the player's kart from the inputs the server has not answered yet. It
+// stepOnline sends the inputs, takes the server's snapshot and predicts
+// the players' karts from the inputs the server has not answered yet. It
 // returns false when the screen changes.
-func (g *game) stepOnline(in gokart.Input) bool {
+func (g *game) stepOnline(in [2]gokart.Input) bool {
 	n := g.net
-	hero := g.p[0].hero
-	n.sendInputs([proto.MaxLocal]byte{proto.PackInput(in)})
+	n.sendInputs([proto.MaxLocal]byte{proto.PackInput(in[0]), proto.PackInput(in[1])})
 	switch n.poll(g.frame) {
 	case proto.KindEnd:
 		g.online = false
@@ -593,11 +597,13 @@ func (g *game) stepOnline(in gokart.Input) bool {
 	}
 	g.smoothStep(in)
 	if n.predict {
-		g.race.Karts[hero] = g.pred
+		for i := 0; i < g.players; i++ {
+			g.race.Karts[g.p[i].hero] = g.pred[i]
+		}
 	}
-	// A kart other than the player's: how evenly it is moving.
+	// A kart other than the players': how evenly it is moving.
 	for i := range g.race.Karts {
-		if i != hero && i < len(g.was) {
+		if !g.driven(i) && i < len(g.was) {
 			g.perf.flow(signedGap(g.track, g.race.Karts[i].Pos-g.was[i]), g.race.Karts[i].Speed)
 			break
 		}
@@ -608,12 +614,16 @@ func (g *game) stepOnline(in gokart.Input) bool {
 	return true
 }
 
+// driven reports whether kart i is one of this console's players'.
+func (g *game) driven(i int) bool {
+	return i == g.p[0].hero || g.players > 1 && i == g.p[1].hero
+}
+
 // smoothStep keeps the console on the server's clock: a snapshot that arrives late
 // (the network handing over a backlog after a stall) is carried
 // forward to it instead of pulling the race back to its tick.
-func (g *game) smoothStep(in gokart.Input) {
+func (g *game) smoothStep(in [2]gokart.Input) {
 	n := g.net
-	hero := g.p[0].hero
 	g.netTick++
 	g.race.ClearEvents()
 	for i := range g.race.Karts {
@@ -621,11 +631,13 @@ func (g *game) smoothStep(in gokart.Input) {
 			g.was[i] = g.race.Karts[i].Pos
 		}
 	}
-	// Where the player's kart was about to be drawn, for the size of
-	// the correction the server's word makes.
-	cont := g.pred
-	cont.Update(g.track, in)
 	if n.fresh {
+		// Where the players' karts were about to be drawn, for the size
+		// of the correction the server's word makes.
+		cont := g.pred
+		for i := 0; i < g.players; i++ {
+			cont[i].Update(g.track, in[i])
+		}
 		g.perf.snapshot(int(n.snap.Tick), g.frame, n.clump)
 		n.snap.Apply(g.race)
 		for i := range g.race.Karts {
@@ -636,6 +648,10 @@ func (g *game) smoothStep(in gokart.Input) {
 		if int(n.snap.Tick) > g.netTick {
 			g.netTick = int(n.snap.Tick)
 		}
+		// The players' karts as the server has them, before the coasting.
+		for i := 0; i < g.players; i++ {
+			g.pred[i] = g.race.Karts[g.p[i].hero]
+		}
 		// A snapshot older than the clock is carried forward to it, by
 		// maxCatchUp frames at most.
 		lead := g.netTick - int(n.snap.Tick)
@@ -643,24 +659,26 @@ func (g *game) smoothStep(in gokart.Input) {
 			lead = maxCatchUp
 		}
 		for i := 0; i < lead; i++ {
-			g.race.Coast(hero)
+			g.race.Coast(g.p[0].hero)
 		}
-		if n.predict {
-			g.pred = n.predicted(g.track, g.race.Karts[hero], 0)
-		} else {
-			g.pred = g.race.Karts[hero]
+		for i := 0; i < g.players; i++ {
+			if n.predict {
+				g.pred[i] = n.predicted(g.track, g.pred[i], i)
+			}
+			g.perf.popped(signedGap(g.track, g.pred[i].Pos-cont[i].Pos))
 		}
-		g.perf.popped(signedGap(g.track, g.pred.Pos-cont.Pos))
 		for i := range g.race.Karts {
-			if i != hero && i < len(g.was) {
+			if !g.driven(i) && i < len(g.was) {
 				moved := signedGap(g.track, g.race.Karts[i].Pos-g.was[i])
 				g.perf.correction(moved - g.race.Karts[i].Speed*gokart.Step)
 			}
 		}
 	} else {
-		g.race.Coast(hero)
+		g.race.Coast(g.p[0].hero)
 		if n.predict {
-			g.pred.Update(g.track, in)
+			for i := 0; i < g.players; i++ {
+				g.pred[i].Update(g.track, in[i])
+			}
 		}
 	}
 	g.raceFrame = g.netTick - 1
