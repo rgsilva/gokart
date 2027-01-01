@@ -45,6 +45,9 @@ func initScreen(gs gskit.GSGlobal, split bool) {
 	gskit.InitScreen(gs)
 	gs.SetPrimAlphaEnable(true)
 	gskit.SetPrimAlpha(gs, gskit.GS_BLEND_SOURCE_ALPHA, false)
+	// Fully transparent texels are not written: the 16-bit dithering would
+	// darken what is behind them.
+	gskit.SetAlphaTest(gs, gskit.GS_ATEST_GEQUAL, 1)
 }
 
 func main() {
