@@ -88,9 +88,9 @@ $(BUILD)/gokart.iso: $(BUILD)/gokart.strip.elf $(PS2GO)/tools/mkiso.py
 	$(Q)$(MKISO) -n GOKART.ELF -v gokart $@ $<
 iso: $(BUILD)/gokart.iso
 
-# The simulation, the protocol and the server, on the host.
+# The palettes, the simulation, the protocol and the server, on the host.
 test:
-	go test ./sim/... ./server/...
+	go test ./palette/... ./sim/... ./server/...
 
 # Boot the game in PCSX2 (headless) until the splash is up.
 check: $(BUILD)/gokart.elf
